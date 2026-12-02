@@ -1,0 +1,4 @@
+DELETE
+	FROM ARGOCD_APPS
+	WHERE ARGOCD_ID = :argocd_id
+		AND APP_ID = :app_id

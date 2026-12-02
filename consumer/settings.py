@@ -19,7 +19,7 @@ def get_os_variable(name, config_param=None, config_name='db', default_value=Non
     try:
         return os.environ[name]
     except KeyError:
-        config = ConfigParser()
+        config = ConfigParser(interpolation=None)
         config.read(URL_CONF)
         try:
             return config[config_name][config_param]
@@ -37,5 +37,4 @@ TOPICS = ['ARGOCD_EVENTS']
 GROUP_ID = 'ARGOCD_EVENTS_CONSUMER'
 
 
-LOKI_URL = get_os_variable('LOKI_URL')
-LOKI_JOB_NAME = get_os_variable('LOKI_JOB_NAME')
+LOKI_JOB_NAME = get_os_variable('LOKI_JOB_NAME', default_value='argocd-consumer')

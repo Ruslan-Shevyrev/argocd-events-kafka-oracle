@@ -11,14 +11,14 @@ Use Python 3.11 or later. From the repository root, install the public dependenc
 python -m pip install -r requirements.txt
 ```
 
-Install the deployment's `loki_logging_lib` package on both services. To use the
-existing Vault integration, also make the module providing `val.Vault` available
-to the producer.
+Both services log to the console. Set `LOKI_JOB_NAME` to override the service name
+displayed in logs.
 
-Set `APEX_DSN`, `LOKI_URL`, and `LOKI_JOB_NAME` for both services.
-Set `APEX_USER` and `APEX_PASSWORD` for the consumer. The producer accepts the
-same credentials or loads them from Vault when they are unavailable. Vault
-requires `VAULT_URL` and `VAULT_CERT_PATH`.
+Fill in `DSN`, `USER`, and `PASSWORD` in `config/config.ini` or set
+`APEX_DSN`, `APEX_USER`, and `APEX_PASSWORD` in the environment.
+If the producer uses Vault, make the module providing `val.Vault` available
+and supply `VAULT_URL`, `VAULT_CERT_PATH`, and `LOKI_URL` for that client.
+The consumer uses direct Oracle credentials.
 
 Set `KAFKA_BOOTSTRAP_SERVER` if the broker differs from the default
 `oraapex-prod:9092`. The producer accepts `ARGOID` (default `1`) and
@@ -29,12 +29,33 @@ Set `KAFKA_BOOTSTRAP_SERVER` if the broker differs from the default
 
 ## Oracle
 
-Register the SQL files under project `argocd_events_stream` in the source
-behind `APP_APEX_MICROSERVICES.V_PYTHON_SQL`. Use each filename without its
-extension as the script code. Update the deployed `INSERT_ARGOCDSILENCEEVENTS`
-before starting the updated consumer. Its MERGE deduplicates operation records
-by Argo CD ID, application ID, and operation start time. The Oracle
-`EVENTTS` value uses Moscow wall time to match existing records.
+For a fresh database, see the [Oracle setup before first launch](oracle-setup/README.md).
+
+The producer and consumer load their SQL from `sql/` at startup. Include this
+directory alongside `producer/` and `consumer/` when deploying, and restart the
+affected service after updating its SQL files. Apply the schema DDL in `oracle-setup/` before starting either service.
+
+For older schemas, map the original objects to their current names:
+
+| Original object | Current object |
+| --- | --- |
+| ARGOCDINFO | ARGOCD_INFO |
+| ARGOCDAPPS | ARGOCD_APPS |
+| ARGOCDSILENCEEVENTS | ARGOCD_SILENCE_EVENTS |
+| ARGOSILENCEEVENTSSEQ | ARGOCD_SILENCE_EVENTS_SEQ |
+
+Apply these column mappings to the respective tables:
+
+| Table | Original column names and replacements |
+| --- | --- |
+| `ARGOCD_INFO` | `AID` to `ARGOCD_ID`, `AHOSTNAME` to `HOST_NAME`, `APORT` to `PORT`, `APATH` to `API_PATH`, `ATOKEN` to `API_TOKEN` |
+| `ARGOCD_APPS` | `AID` to `ARGOCD_ID`, `APPID` to `APP_ID`, `APPNAMESPACE` to `APP_NAMESPACE`, `APPPROJECT` to `APP_PROJECT`, `APPSERVER` to `APP_SERVER`, `APPPATH` to `APP_PATH`, `APPREVISION` to `APP_REVISION`, `APPURL` to `APP_URL`, `AHEALTH` to `APP_HEALTH`, `ATS` to `RECONCILED_AT`, `ASYNC` to `SYNC_STATUS`, `CREATED` to `CREATED_AT` |
+| `ARGOCD_SILENCE_EVENTS` | `EVENTID` to `EVENT_ID`, `EVENTTS` to `EVENT_TS`, `ARGOID` to `ARGOCD_ID`, `APPID` to `APP_ID` |
+| `ARGOCD_CTX` | `EVENT_AID` to `EVENT_ARGOCD_ID` |
+
+The `INSERT_ARGOCD_SILENCE_EVENTS` script deduplicates operation records by
+Argo CD ID, application ID, and operation start time. Oracle `EVENT_TS` uses
+Moscow wall time to match existing records.
 
 ## Run
 

@@ -1,9 +1,10 @@
 import time
+from pathlib import Path
 
 import oracledb
 import requests
 from kafka import KafkaProducer
-from loki_logging_lib import loki_handler
+from console_logging import setup_logger
 
 from settings import (
     APEX_DSN,
@@ -13,30 +14,19 @@ from settings import (
     ARGOID,
     KAFKA_BOOTSTRAP_SERVER,
     LOKI_JOB_NAME,
-    LOKI_URL,
     TOPIC,
 )
 
-logger = loki_handler.setup_logger(LOKI_URL, LOKI_JOB_NAME)
+logger = setup_logger(LOKI_JOB_NAME)
 RECONNECT_DELAY = 5
+PARAMETERS_SQL = Path(__file__).resolve().parents[1] / 'sql' / 'SELECT_ARGOCD_PARAMETERS.sql'
 
 
 def get_argocd_parameters():
+    query = PARAMETERS_SQL.read_text(encoding='utf-8')
     with oracledb.connect(user=APEX_USER, password=APEX_PASSWORD, dsn=APEX_DSN) as connection:
         with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT s.SCRIPT
-                FROM APP_APEX_MICROSERVICES.V_PYTHON_SQL s
-                WHERE s.PROJECT_NAME = 'argocd_events_stream'
-                    AND s.CODE = 'SELECT_ARGOCD_PARAMETERS'
-                """
-            )
-            script_row = cursor.fetchone()
-            if script_row is None:
-                raise RuntimeError('Oracle is missing SELECT_ARGOCD_PARAMETERS')
-            script = script_row[0]
-            cursor.execute(script if isinstance(script, str) else script.read(), argoid=ARGOID)
+            cursor.execute(query, argocd_id=ARGOID)
             parameters = cursor.fetchone()
 
     if parameters is None or not all(parameters):

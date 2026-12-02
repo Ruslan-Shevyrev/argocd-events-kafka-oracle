@@ -19,7 +19,7 @@ def get_os_variable(name, config_param=None, config_name='db', default_value=Non
     try:
         return os.environ[name]
     except KeyError:
-        config = ConfigParser()
+        config = ConfigParser(interpolation=None)
         config.read(URL_CONF)
         try:
             return config[config_name][config_param]
@@ -29,8 +29,7 @@ def get_os_variable(name, config_param=None, config_name='db', default_value=Non
             return default_value
 
 
-LOKI_URL = get_os_variable('LOKI_URL')
-LOKI_JOB_NAME = get_os_variable('LOKI_JOB_NAME')
+LOKI_JOB_NAME = get_os_variable('LOKI_JOB_NAME', default_value='argocd-producer')
 
 APEX_USER = get_os_variable('APEX_USER', 'USER', default_value='')
 APEX_PASSWORD = get_os_variable('APEX_PASSWORD', 'PASSWORD', default_value='')
@@ -41,7 +40,7 @@ if not (APEX_USER and APEX_PASSWORD):
         'argocd_events',
         get_os_variable('VAULT_CERT_PATH'),
         get_os_variable('VAULT_URL'),
-        LOKI_URL,
+        get_os_variable('LOKI_URL'),
     )
     APEX_USER = vault.get_secret('APEX_USER', 'apex-db/microservices')
     APEX_PASSWORD = vault.get_secret('APEX_PASSWORD', 'apex-db/microservices')

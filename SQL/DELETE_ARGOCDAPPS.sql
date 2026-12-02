@@ -1,4 +1,0 @@
-DELETE 
-	FROM ARGOCD_APPS
-	WHERE AID = :aid 
-		AND APPID = :appid

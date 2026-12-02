@@ -1,9 +1,10 @@
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import oracledb
 from kafka import KafkaConsumer
-from loki_logging_lib import loki_handler
+from console_logging import setup_logger
 
 from settings import (
     APEX_DSN,
@@ -12,43 +13,32 @@ from settings import (
     GROUP_ID,
     KAFKA_BOOTSTRAP_SERVER,
     LOKI_JOB_NAME,
-    LOKI_URL,
     TOPICS,
 )
 
-logger = loki_handler.setup_logger(loki_url=LOKI_URL, service_name=LOKI_JOB_NAME)
+logger = setup_logger(LOKI_JOB_NAME)
 
-# EVENTTS uses Moscow wall time in the existing Oracle schema.
+# EVENT_TS uses Moscow wall time in the existing Oracle schema.
 SILENCE_DB_TIMEZONE = timezone(timedelta(hours=3))
 SILENCE_WINDOW = timedelta(minutes=1)
-REQUIRED_SQL = {
-    'DELETE_ARGOCDAPPS',
-    'INSERT_ARGOCDSILENCEEVENTS',
-    'MERGE_ARGOCDAPPS',
+SQL_DIRECTORY = Path(__file__).resolve().parents[1] / 'sql'
+REQUIRED_SQL = (
+    'DELETE_ARGOCD_APPS',
+    'INSERT_ARGOCD_SILENCE_EVENTS',
+    'MERGE_ARGOCD_APPS',
     'UPDATE_ARGOCD_CTX',
-}
+)
 
 
 class InvalidEvent(ValueError):
     pass
 
 
-def get_sql_scripts(connection):
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            SELECT s.CODE, s.SCRIPT
-            FROM APP_APEX_MICROSERVICES.V_PYTHON_SQL s
-            WHERE s.PROJECT_NAME = 'argocd_events_stream'
-            ORDER BY s.ID
-            """
-        )
-        scripts = {code: script if isinstance(script, str) else script.read() for code, script in cursor}
-
-    missing = REQUIRED_SQL - scripts.keys()
-    if missing:
-        raise RuntimeError(f"Oracle is missing SQL scripts: {', '.join(sorted(missing))}")
-    return scripts
+def get_sql_scripts():
+    return {
+        code: (SQL_DIRECTORY / f'{code}.sql').read_text(encoding='utf-8')
+        for code in REQUIRED_SQL
+    }
 
 
 def parse_timestamp(value):
@@ -102,16 +92,16 @@ def application_parameters(app, metadata, identifiers):
 
     return dict(
         identifiers,
-        appnamespace=destination.get('namespace'),
-        appproject=spec.get('project'),
-        appserver=destination.get('server'),
-        apppath=source.get('path'),
-        apprevision=source.get('targetRevision'),
-        appurl=source.get('repoURL'),
-        ahealth=health.lower() if health else None,
-        ats=oracle_utc_timestamp(status.get('reconciledAt')),
+        app_namespace=destination.get('namespace'),
+        app_project=spec.get('project'),
+        app_server=destination.get('server'),
+        app_path=source.get('path'),
+        app_revision=source.get('targetRevision'),
+        app_url=source.get('repoURL'),
+        app_health=health.lower() if health else None,
+        reconciled_at=oracle_utc_timestamp(status.get('reconciledAt')),
         sync_status=object_field(status, 'sync').get('status'),
-        created=oracle_utc_timestamp(metadata.get('creationTimestamp')),
+        created_at=oracle_utc_timestamp(metadata.get('creationTimestamp')),
     )
 
 
@@ -127,26 +117,26 @@ def process_message(connection, message, scripts):
         return
 
     key = message['key']
-    aid = key.decode('utf-8') if key else ''
+    argocd_id = key.decode('utf-8') if key else ''
     app = object_field(result, 'application')
     metadata = object_field(app, 'metadata')
     name = metadata.get('name')
-    if not aid or not isinstance(name, str) or not name:
+    if not argocd_id or not isinstance(name, str) or not name:
         raise InvalidEvent('Missing Argo CD ID or application name')
-    identifiers = {'aid': aid, 'appid': name.lower()}
+    identifiers = {'argocd_id': argocd_id, 'app_id': name.lower()}
 
     if event_type == 'DELETED':
-        statements = [('DELETE_ARGOCDAPPS', identifiers)]
+        statements = [('DELETE_ARGOCD_APPS', identifiers)]
     else:
-        statements = [('MERGE_ARGOCDAPPS', application_parameters(app, metadata, identifiers))]
+        statements = [('MERGE_ARGOCD_APPS', application_parameters(app, metadata, identifiers))]
         if event_type == 'MODIFIED':
             event_time = silence_event_time(object_field(app, 'status'))
             if event_time is not None:
                 statements.append((
-                    'INSERT_ARGOCDSILENCEEVENTS',
-                    {'eventts': event_time, 'argoid': aid, 'appid': identifiers['appid']},
+                    'INSERT_ARGOCD_SILENCE_EVENTS',
+                    {'event_ts': event_time, 'argocd_id': argocd_id, 'app_id': identifiers['app_id']},
                 ))
-    statements.append(('UPDATE_ARGOCD_CTX', {'aid': aid}))
+    statements.append(('UPDATE_ARGOCD_CTX', {'argocd_id': argocd_id}))
 
     try:
         with connection.cursor() as cursor:
@@ -174,8 +164,8 @@ def consume_events(consumer, connection, scripts):
 
 
 def main():
+    scripts = get_sql_scripts()
     with oracledb.connect(user=APEX_USER, password=APEX_PASSWORD, dsn=APEX_DSN) as connection:
-        scripts = get_sql_scripts(connection)
         consumer = KafkaConsumer(
             *TOPICS,
             bootstrap_servers=KAFKA_BOOTSTRAP_SERVER,
