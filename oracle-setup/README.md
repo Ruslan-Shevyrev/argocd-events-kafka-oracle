@@ -2,11 +2,10 @@
 
 ## Application schema
 
-Run [01_application_schema.sql](01_application_schema.sql) in SQLcl or SQL*Plus
+Run [application_schema.sql](application_schema.sql) in SQLcl or SQL*Plus
 as the schema owner on a fresh database. The application queries use
 unqualified table and sequence names. This setup assumes the producer and
-consumer connect as that owner through `APEX_USER`. For a legacy schema,
-use the name mappings in the [project README](../README.MD#oracle).
+consumer connect as that owner through `APEX_USER`.
 
 | Object | Purpose |
 | --- | --- |

@@ -1,5 +1,7 @@
 # Argo CD Events to Kafka
 
+[Читать на русском](README.ru.md)
+
 The producer reads the Argo CD application stream and publishes events to Kafka.
 The consumer reads `ARGOCD_EVENTS` and updates application state in Oracle.
 
@@ -34,24 +36,6 @@ For a fresh database, see the [Oracle setup before first launch](oracle-setup/RE
 The producer and consumer load their SQL from `sql/` at startup. Include this
 directory alongside `producer/` and `consumer/` when deploying, and restart the
 affected service after updating its SQL files. Apply the schema DDL in `oracle-setup/` before starting either service.
-
-For older schemas, map the original objects to their current names:
-
-| Original object | Current object |
-| --- | --- |
-| ARGOCDINFO | ARGOCD_INFO |
-| ARGOCDAPPS | ARGOCD_APPS |
-| ARGOCDSILENCEEVENTS | ARGOCD_SILENCE_EVENTS |
-| ARGOSILENCEEVENTSSEQ | ARGOCD_SILENCE_EVENTS_SEQ |
-
-Apply these column mappings to the respective tables:
-
-| Table | Original column names and replacements |
-| --- | --- |
-| `ARGOCD_INFO` | `AID` to `ARGOCD_ID`, `AHOSTNAME` to `HOST_NAME`, `APORT` to `PORT`, `APATH` to `API_PATH`, `ATOKEN` to `API_TOKEN` |
-| `ARGOCD_APPS` | `AID` to `ARGOCD_ID`, `APPID` to `APP_ID`, `APPNAMESPACE` to `APP_NAMESPACE`, `APPPROJECT` to `APP_PROJECT`, `APPSERVER` to `APP_SERVER`, `APPPATH` to `APP_PATH`, `APPREVISION` to `APP_REVISION`, `APPURL` to `APP_URL`, `AHEALTH` to `APP_HEALTH`, `ATS` to `RECONCILED_AT`, `ASYNC` to `SYNC_STATUS`, `CREATED` to `CREATED_AT` |
-| `ARGOCD_SILENCE_EVENTS` | `EVENTID` to `EVENT_ID`, `EVENTTS` to `EVENT_TS`, `ARGOID` to `ARGOCD_ID`, `APPID` to `APP_ID` |
-| `ARGOCD_CTX` | `EVENT_AID` to `EVENT_ARGOCD_ID` |
 
 The `INSERT_ARGOCD_SILENCE_EVENTS` script deduplicates operation records by
 Argo CD ID, application ID, and operation start time. Oracle `EVENT_TS` uses
