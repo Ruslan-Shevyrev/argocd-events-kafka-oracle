@@ -1,5 +1,5 @@
 BEGIN
-	INSERT INTO DBADMINDATA.ARGOCDAPPS(AID, 
+	INSERT INTO ARGOCD_APPS(AID, 
 										APPID, 
 										APPNAMESPACE, 
 										APPPROJECT, 
@@ -24,7 +24,7 @@ BEGIN
 							:sync_status, 
 							:created);
 EXCEPTION WHEN dup_val_on_index THEN
-	UPDATE DBADMINDATA.ARGOCDAPPS
+	UPDATE ARGOCD_APPS
 		SET APPNAMESPACE = :appnamespace,
 			APPPROJECT = :appproject,
 			APPSERVER = :appserver,

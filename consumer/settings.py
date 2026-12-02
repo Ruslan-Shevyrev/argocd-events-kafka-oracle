@@ -1,7 +1,8 @@
 import os
 from configparser import ConfigParser
+from pathlib import Path
 
-URL_CONF = '../config/config.ini'
+URL_CONF = Path(__file__).resolve().parents[1] / 'config' / 'config.ini'
 
 
 def get_os_variable(name, config_param=None, config_name='db', default_value=None):
@@ -23,7 +24,7 @@ def get_os_variable(name, config_param=None, config_name='db', default_value=Non
         try:
             return config[config_name][config_param]
         except KeyError as exc:
-            if not default_value:
+            if default_value is None:
                 raise exc
             return default_value
 

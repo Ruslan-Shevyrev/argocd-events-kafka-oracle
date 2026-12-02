@@ -5,51 +5,79 @@ import requests
 from kafka import KafkaProducer
 from loki_logging_lib import loki_handler
 
-from settings import *
+from settings import (
+    APEX_DSN,
+    APEX_PASSWORD,
+    APEX_USER,
+    ARGO_TIMEOUT,
+    ARGOID,
+    KAFKA_BOOTSTRAP_SERVER,
+    LOKI_JOB_NAME,
+    LOKI_URL,
+    TOPIC,
+)
 
 logger = loki_handler.setup_logger(LOKI_URL, LOKI_JOB_NAME)
+RECONNECT_DELAY = 5
 
 
-def get_sql_scripts(connection):
-    sqls = {}
-    logger.info('Получение SQL-скриптов.')
-    with connection.cursor() as cursor:
-        for r_sql in cursor.execute("SELECT s.CODE, s.SCRIPT "
-                                    "FROM APP_APEX_MICROSERVICES.V_PYTHON_SQL s "
-                                    "WHERE s.PROJECT_NAME = 'argocd_events_stream' "
-                                    "ORDER BY s.ID "):
-            sqls[str(r_sql[0])] = ''.join(r_sql[1].read())
-    return sqls
+def get_argocd_parameters():
+    with oracledb.connect(user=APEX_USER, password=APEX_PASSWORD, dsn=APEX_DSN) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT s.SCRIPT
+                FROM APP_APEX_MICROSERVICES.V_PYTHON_SQL s
+                WHERE s.PROJECT_NAME = 'argocd_events_stream'
+                    AND s.CODE = 'SELECT_ARGOCD_PARAMETERS'
+                """
+            )
+            script_row = cursor.fetchone()
+            if script_row is None:
+                raise RuntimeError('Oracle is missing SELECT_ARGOCD_PARAMETERS')
+            script = script_row[0]
+            cursor.execute(script if isinstance(script, str) else script.read(), argoid=ARGOID)
+            parameters = cursor.fetchone()
+
+    if parameters is None or not all(parameters):
+        raise RuntimeError(f'URL or access token missing for ARGOID={ARGOID}')
+    return parameters
 
 
-with oracledb.connect(user=APEX_USER,
-                      password=APEX_PASSWORD,
-                      dsn=APEX_DSN) as connection_apex:
-    sql_list = get_sql_scripts(connection_apex)
-    with connection_apex.cursor() as cursor_apex:
-        cursor_apex.execute(sql_list['SELECT_ARGOCD_PARAMETERS'],
-                            argoid=ARGOID)
-        rows = cursor_apex.fetchall()
-        logger.info('Получение ARGOCD параметров.')
+def forward_events(session, producer, url, token):
+    key = str(ARGOID).encode('utf-8')
+    while True:
+        try:
+            with session.get(
+                url,
+                stream=True,
+                headers={'Authorization': f'Bearer {token}'},
+                timeout=ARGO_TIMEOUT,
+            ) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if line:
+                        producer.send(TOPIC, key=key, value=line).get()
+        except requests.RequestException as error:
+            logger.warning('Argo CD stream failed (%s)', error.__class__.__name__)
+        logger.info('Reconnecting to Argo CD in %s seconds', RECONNECT_DELAY)
+        time.sleep(RECONNECT_DELAY)
 
-producer = KafkaProducer(bootstrap_servers=KAFKA_BOOTSTRAP_SERVER)
 
-while True:
+def main():
+    url, token = get_argocd_parameters()
+    producer = KafkaProducer(
+        bootstrap_servers=KAFKA_BOOTSTRAP_SERVER,
+        acks='all',
+        retries=3,
+        max_in_flight_requests_per_connection=1,
+    )
     try:
-        r = requests.get(rows[0][0],
-                         stream=True,
-                         headers={"Authorization": "Bearer " + rows[0][1]},
-                         timeout=ARGO_TIMEOUT)
+        with requests.Session() as session:
+            forward_events(session, producer, url, token)
+    finally:
+        producer.close()
 
-        if r.encoding is None:
-            r.encoding = 'utf-8'
 
-        for line in r.iter_lines(decode_unicode=True):
-            if line:
-                producer.send(topic=TOPIC,
-                              key=bytes(ARGOID, 'utf-8'),
-                              value=bytes(line, 'utf-8'))
-                producer.flush()
-    except requests.exceptions.RequestException as e:
-        logger.warning(f"Переподключение через пять секунд. "
-                       f"Не было новых действий уже {ARGO_TIMEOUT} секунд.")
+if __name__ == '__main__':
+    main()

@@ -1,7 +1,8 @@
 import os
 from configparser import ConfigParser
+from pathlib import Path
 
-URL_CONF = 'config/config.ini'
+URL_CONF = Path(__file__).resolve().parents[1] / 'config' / 'config.ini'
 
 
 def get_os_variable(name, config_param=None, config_name='db', default_value=None):
@@ -23,29 +24,30 @@ def get_os_variable(name, config_param=None, config_name='db', default_value=Non
         try:
             return config[config_name][config_param]
         except KeyError as exc:
-            if not default_value:
+            if default_value is None:
                 raise exc
             return default_value
 
 
-VAULT_URL = get_os_variable('VAULT_URL')
-VAULT_CERT_PATH = get_os_variable('VAULT_CERT_PATH')
-
 LOKI_URL = get_os_variable('LOKI_URL')
 LOKI_JOB_NAME = get_os_variable('LOKI_JOB_NAME')
 
-vault = val.Vault("argocd_events",
-                  VAULT_CERT_PATH,
-                  VAULT_URL,
-                  LOKI_URL)
+APEX_USER = get_os_variable('APEX_USER', 'USER', default_value='')
+APEX_PASSWORD = get_os_variable('APEX_PASSWORD', 'PASSWORD', default_value='')
+if not (APEX_USER and APEX_PASSWORD):
+    import val
 
-APEX_USER = vault.get_secret('APEX_USER',
-                             'apex-db/microservices')
-APEX_PASSWORD = vault.get_secret('APEX_PASSWORD',
-                                 'apex-db/microservices')
+    vault = val.Vault(
+        'argocd_events',
+        get_os_variable('VAULT_CERT_PATH'),
+        get_os_variable('VAULT_URL'),
+        LOKI_URL,
+    )
+    APEX_USER = vault.get_secret('APEX_USER', 'apex-db/microservices')
+    APEX_PASSWORD = vault.get_secret('APEX_PASSWORD', 'apex-db/microservices')
 
 APEX_DSN = get_os_variable('APEX_DSN', 'DSN')
-ARGOID = get_os_variable('ARGOID', default_value=1)
+ARGOID = get_os_variable('ARGOID', default_value='1')
 ARGO_TIMEOUT = int(get_os_variable('ARGO_TIMEOUT', default_value=10))
 KAFKA_BOOTSTRAP_SERVER = get_os_variable('KAFKA_BOOTSTRAP_SERVER',
                                          default_value='oraapex-prod:9092')
